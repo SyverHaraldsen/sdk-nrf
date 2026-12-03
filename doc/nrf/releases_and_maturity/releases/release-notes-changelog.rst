@@ -49,6 +49,8 @@ Build and configuration system
 * Removed Partition Manager, which was deprecated in the |NCS| v3.3.0.
   All boards and applications must now use DTS partitioning.
   For details about porting from |NCS| 3.3, see the :ref:`migration_partitions` page.
+* Added the ``nrfutil-mcumgr`` west runner, which programs images over MCUboot with the ``nrfutil mcu-manager`` command, for boards without an onboard debugger.
+  Boards opt in from their :file:`board.cmake` file, and the runner is enabled for the Thingy:91 X, see :ref:`building_pgming_thingy91x_usb`.
 
 Bootloaders and DFU
 ===================

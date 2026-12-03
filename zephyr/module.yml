@@ -20,3 +20,4 @@ runners:
   # Additional runners, Zephyr will import these when discovering
   # subclasses of the `ZephyrBinaryRunner` class.
   - file: scripts/runners/nrfutil_next.py
+  - file: scripts/runners/nrfutil_mcumgr.py

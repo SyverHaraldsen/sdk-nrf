@@ -52,3 +52,28 @@ Complete the following steps to program firmware onto Thingy:91 X:
 .. include:: /app_dev/device_guides/thingy91/thingy91_building_programming.rst
    :start-after: thingy91_building_pgmin_start
    :end-before: thingy91_building_pgmin_end
+
+.. _building_pgming_thingy91x_usb:
+
+Programming over USB without a debug probe
+******************************************
+
+You can program the application of the nRF9151 SiP and the nRF5340 SoC over USB with the ``west flash`` command, without an external debug probe.
+This requires MCUboot and the :ref:`connectivity_bridge` application on the Thingy:91 X, which is the case for the factory firmware.
+The programming is done through MCUboot with the ``nrfutil mcu-manager`` command, which you install with the following command:
+
+.. code-block:: console
+
+   nrfutil install mcu-manager
+
+Build the application for the Thingy:91 X target you want to program, and then program it with the ``nrfutil-mcumgr`` runner:
+
+.. code-block:: console
+
+   west flash -r nrfutil-mcumgr
+
+If several Thingy:91 X devices are connected, select one with the ``--dev-id`` option and the serial number that is shown by the ``nrfutil device list`` command.
+
+Only the images that MCUboot boots are programmed this way.
+Bootloader images and the network core image of the nRF5340 are skipped, so use an external debug probe to program them.
+The ``nrfutil`` runner remains the default runner.
