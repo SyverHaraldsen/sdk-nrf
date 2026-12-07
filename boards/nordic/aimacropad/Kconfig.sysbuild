@@ -28,4 +28,9 @@ configdefault BOOT_SIGNATURE_TYPE_PURE
 configdefault MCUBOOT_MODE_FIRMWARE_UPDATER_BOOT_MODE_ENTRANCE
 	default y
 
+# MCUboot is built without run-time provisioning of the CRACEN protected-RAM
+# invalidation slots, so west flash provisions them (prot_ram_inv_slots.json).
+configdefault CRACEN_KMU_INVALIDATE_PROTECTED_RAM_SLOTS
+	default y
+
 endif # BOARD_AIMACROPAD_NRF54LM20B_CPUAPP

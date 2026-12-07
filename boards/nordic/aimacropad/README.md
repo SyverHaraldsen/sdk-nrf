@@ -35,7 +35,11 @@ and image-1 are intact. The loader also starts if there is no valid app.
 First time (or to restore bootloader and loader), with a debugger on J1.
 This also provisions the MCUboot key to the KMU:
 
-    west flash -r nrfutil
+    west flash -r nrfutil --erase
+
+`--erase` is needed: it is what makes the runner provision `keyfile.json`
+(MCUboot signing key) to the KMU. Without a provisioned key MCUboot cannot
+verify the loader or the app and nothing shows up on USB.
 
 After that, `west flash` updates only the app over USB (runner
 `nrfutil-mcumgr`). It resets the running app into the loader through
