@@ -6,3 +6,17 @@ config HW_STACK_PROTECTION
 source "boards/common/usb/Kconfig.cdc_acm_serial.defconfig"
 
 endif # BOARD_AIMACROPAD_NRF54LM20B_CPUAPP
+
+if BOARD_AIMACROPAD_NRF54LM20B_CPUAPP
+
+# USB IDs the nrfutil-mcumgr runner uses to find the app (loader uses 0a11)
+config CDC_ACM_SERIAL_VID
+	default 0x2fe3
+
+config CDC_ACM_SERIAL_PID
+	default 0x0a10
+
+config CDC_ACM_SERIAL_PRODUCT_STRING
+	default "AIMacropad"
+
+endif # BOARD_AIMACROPAD_NRF54LM20B_CPUAPP

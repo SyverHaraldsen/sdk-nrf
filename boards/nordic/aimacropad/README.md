@@ -29,3 +29,20 @@ and image-1 are intact. The loader also starts if there is no valid app.
   refuses the new app and loader.
 - `west flash` on a sysbuild directory reflashes MCUboot, loader and app
   together. Updating over USB only replaces the app (`dfu_application.zip`).
+
+## Flashing
+
+First time (or to restore bootloader and loader), with a debugger on J1.
+This also provisions the MCUboot key to the KMU:
+
+    west flash -r nrfutil
+
+After that, `west flash` updates only the app over USB (runner
+`nrfutil-mcumgr`). It resets the running app into the loader through
+MCUmgr (no button needed), uploads `dfu_application.zip`, and waits for the
+app to come back. Bootloader and loader are skipped.
+
+If the app is broken or has no MCUmgr, hold the encoder switch while plugging
+in USB, then run `west flash`. The runner sees the loader and uploads directly.
+
+USB IDs: app 2fe3:0a10, loader 2fe3:0a11.
