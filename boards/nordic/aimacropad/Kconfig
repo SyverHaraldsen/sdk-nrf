@@ -1,0 +1,31 @@
+# Copyright (c) 2026 Nordic Semiconductor ASA
+# SPDX-License-Identifier: LicenseRef-Nordic-5-Clause
+
+config BOARD_AIMACROPAD
+	select EXPERIMENTAL
+
+if BOARD_AIMACROPAD_NRF54LM20B_CPUAPP
+
+config AIMACROPAD_MCUMGR_RESET
+	bool "Reset using MCUmgr command over USB CDC ACM"
+	default y if !MCUBOOT && !MCUBOOT_APPLICATION_FIRMWARE_UPDATER
+	imply CDC_ACM_SERIAL_MULTIPLE_INSTANCES if CDC_ACM_SERIAL_INITIALIZE_AT_BOOT
+	select BASE64
+	select CRC
+	select MCUMGR
+	select MCUMGR_GRP_OS
+	select MCUMGR_GRP_OS_RESET_BOOT_MODE
+	select MCUMGR_TRANSPORT_UART
+	select NET_BUF
+	select RETAINED_MEM
+	select RETENTION
+	select RETENTION_BOOT_MODE
+	select UART_MCUMGR
+	select ZCBOR
+	help
+	  Enables the support for MCUmgr reset command sent over a dedicated
+	  USB CDC ACM instance with label "AIMacropad MCUmgr".
+	  When the reset command is sent with the boot mode 1, the device is
+	  reset to the bootloader that can accept a firmware update.
+
+endif # BOARD_AIMACROPAD_NRF54LM20B_CPUAPP

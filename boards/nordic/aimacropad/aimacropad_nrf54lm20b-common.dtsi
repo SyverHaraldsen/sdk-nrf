@@ -1,0 +1,37 @@
+#include "aimacropad_nrf54lm20b-pinctrl.dtsi"
+
+/ {
+	buttons {
+		compatible = "gpio-keys";
+
+		/* Hold while plugging in USB to enter the bootloader. */
+		dfu_button: button_0 {
+			gpios = <&gpio1 3 (GPIO_PULL_UP | GPIO_ACTIVE_LOW)>;
+			label = "Encoder switch (DFU)";
+			zephyr,code = <INPUT_KEY_0>;
+		};
+	};
+
+	/* Keyboard matrix: ROW0-3 = P2.01-P2.04, COL0-2 = P1.29-P1.31, COL3 = P1.00 */
+
+	/* No GPIO LEDs: they sit behind an I2C driver (i2c22), enable on P2.00 */
+
+	aliases {
+		sw0 = &dfu_button;
+		watchdog0 = &wdt31;
+	};
+};
+
+&i2c21 {
+	compatible = "nordic,nrf-twim";
+	pinctrl-0 = <&i2c21_default>;
+	pinctrl-1 = <&i2c21_sleep>;
+	pinctrl-names = "default", "sleep";
+};
+
+&i2c22 {
+	compatible = "nordic,nrf-twim";
+	pinctrl-0 = <&i2c22_default>;
+	pinctrl-1 = <&i2c22_sleep>;
+	pinctrl-names = "default", "sleep";
+};

@@ -1,0 +1,36 @@
+/*
+ * Copyright (c) 2026 Nordic Semiconductor ASA
+ *
+ * SPDX-License-Identifier: LicenseRef-Nordic-5-Clause
+ */
+
+/dts-v1/;
+
+#include "aimacropad_nrf54lm20b_cpuapp_common.dtsi"
+#include "aimacropad_nrf54lm20b_cpuapp_partition.dtsi"
+
+/ {
+	compatible = "nordic,aimacropad_nrf54lm20b-cpuapp";
+	model = "Nordic AIMacropad nRF54LM20B Application MCU";
+
+	chosen {
+		zephyr,code-partition = &slot0_partition;
+		zephyr,sram = &cpuapp_sram_app;
+	};
+};
+
+&clock {
+	status = "okay";
+};
+
+&xo {
+	status = "okay";
+};
+
+&lfclk {
+	status = "okay";
+};
+
+&xo24m {
+	status = "okay";
+};
