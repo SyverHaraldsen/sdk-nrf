@@ -35,6 +35,9 @@ manifest:
       url-base: https://github.com/boschsensortec
     - name: eembc
       url-base: https://github.com/eembc
+    # AIMacropad board config for MCUboot (branch board/aimacropad)
+    - name: syver
+      url-base: https://github.com/SyverHaraldsen
 
   # If not otherwise specified, the projects below should be obtained
   # from the ncs remote.
@@ -126,8 +129,9 @@ manifest:
           upstream-sha: 1225729e8d84075f03bf9fc51eee85d84dfb0091
           compare-by-default: true
     - name: mcuboot
+      remote: syver
       repo-path: sdk-mcuboot
-      revision: c681e6b26f7d5ac2d0f83fd143a4dcb5df291bb4
+      revision: d3cb9bd75cc2b7dfd7cbb9e65042d8ab010c0342
       path: bootloader/mcuboot
     - name: qcbor
       repo-path: sdk-qcbor
