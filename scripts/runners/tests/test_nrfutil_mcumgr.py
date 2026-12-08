@@ -5,7 +5,6 @@
 
 import argparse
 import json
-import sys
 import zipfile
 from types import SimpleNamespace
 from unittest.mock import MagicMock, call
@@ -134,6 +133,20 @@ def test_already_in_bootloader_just_uploads(make_cfg):
     r.check_call.assert_not_called()
 
 
+def test_mtu_is_passed_to_the_upload_only(make_cfg):
+    cfg = make_cfg()
+    r = runner(cfg, mtu=512)
+    mcumgr = mocked_flow(r)
+
+    r.do_run('flash')
+
+    assert mcumgr.call_args_list == [
+        call(APP_PORT, 'image-upload', '--firmware', cfg.bin_file, '--image-number', '0',
+             '--mtu', '512'),
+        call(APP_PORT, 'reset'),
+    ]
+
+
 def test_no_reset_after_upload(make_cfg):
     r = runner(make_cfg(), reset=False)
     mcumgr = mocked_flow(r)
@@ -165,45 +178,6 @@ def test_mcumgr_reset_failure_explains_what_to_do(make_cfg):
     mcumgr.side_effect = RuntimeError('timeout')
 
     with pytest.raises(RuntimeError, match='--enter-bootloader=none'):
-        r.do_run('flash')
-
-
-def test_cmsis_dap_vendor_command(make_cfg):
-    r = runner(make_cfg(), enter_bootloader='cmsis-dap-vendor', dap_cmd=0x8f)
-    mocked_flow(r)
-
-    r.do_run('flash')
-
-    r._send_dap_vendor_cmd.assert_called_once_with(0x8f)
-    r._wait_for_port.assert_called_once_with(APP_PORT, {APP_SN})
-
-
-def test_cmsis_dap_vendor_needs_a_command(make_cfg):
-    r = runner(make_cfg(), enter_bootloader='cmsis-dap-vendor')
-    mocked_flow(r)
-
-    with pytest.raises(RuntimeError, match='--dap-cmd'):
-        r.do_run('flash')
-
-
-def test_enter_bootloader_command_is_run_with_substitutions(make_cfg):
-    # Only the three known placeholders are substituted; other braces are left alone.
-    cmd = '{python} script.py --serial {dev_id} --port {port} --keep {other} --keep2 ${VAR}'
-    r = runner(make_cfg(), enter_bootloader_cmd=cmd, dev_id='SN1')
-    mocked_flow(r)
-
-    r.do_run('flash')
-
-    r.check_call.assert_called_once_with(
-        [sys.executable, 'script.py', '--serial', 'SN1', '--port', APP_PORT,
-         '--keep', '{other}', '--keep2', '${VAR}'])
-
-
-def test_enter_bootloader_options_are_mutually_exclusive(make_cfg):
-    r = runner(make_cfg(), enter_bootloader='mcumgr-reset', enter_bootloader_cmd='true')
-    mocked_flow(r)
-
-    with pytest.raises(RuntimeError, match='mutually exclusive'):
         r.do_run('flash')
 
 
@@ -447,15 +421,14 @@ def test_bootloader_that_never_shows_up(make_cfg, ports, clock):
 
 def test_dry_run_touches_no_hardware(make_cfg, ports, nrfutil, caplog):
     ports.source = MagicMock(side_effect=AssertionError('no lookup expected'))
-    r = runner(make_cfg(), dry_run=True, enter_bootloader='cmsis-dap-vendor', dap_cmd=0x8f,
-              baudrate=1000000)
+    r = runner(make_cfg(), dry_run=True, enter_bootloader='mcumgr-reset', baudrate=1000000)
 
     with caplog.at_level('INFO'):
         r.do_run('flash')
 
     assert nrfutil.commands == []
     logged = '\n'.join(rec.getMessage() for rec in caplog.records)
-    assert '0x8f' in logged
+    assert 'reboot into the bootloader' in logged
     assert 'image-upload' in logged
 
 
@@ -481,15 +454,15 @@ def test_capabilities():
 def test_command_line_options(make_cfg):
     args = parse('--usb-vid', '0x1915', '--usb-pid', '0x910a', '--bl-usb-pid', '0x910b',
                  '--vcom', '1', '--baudrate', '1000000', '--app-vcom', '2',
-                 '--app-baudrate', '115200', '--enter-bootloader', 'cmsis-dap-vendor',
-                 '--dap-cmd', '0x8e', '--image-number', '1', '--timeout', '20',
+                 '--app-baudrate', '115200', '--enter-bootloader', 'mcumgr-reset',
+                 '--image-number', '1', '--timeout', '20',
                  '--dev-id', 'SN')
 
     r = NrfutilMcumgrRunner.create(make_cfg(), args)
 
     assert (r.usb_vid, r.usb_pid, r.bl_usb_pid) == (0x1915, 0x910a, 0x910b)
     assert (r.vcom, r.baudrate, r.app_vcom, r.app_baudrate) == (1, 1000000, 2, 115200)
-    assert (r.enter_bootloader, r.dap_cmd) == ('cmsis-dap-vendor', 0x8e)
+    assert r.enter_bootloader == 'mcumgr-reset'
     assert (r.image_number, r.timeout, r.dev_id) == (1, 20, 'SN')
     assert r.reset
 

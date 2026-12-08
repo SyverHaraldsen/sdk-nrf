@@ -6,15 +6,13 @@
 
 Works with any SMP server that accepts image uploads, such as MCUboot serial
 recovery or a firmware loader image, over a USB-UART bridge or native USB
-CDC ACM. Per-board knowledge (USB IDs, which
-VCOM, baud rate, how to enter the bootloader) is passed as runner arguments
-from board.cmake, so new boards need no new Python.
+CDC ACM. Per-board knowledge (USB IDs, which VCOM, baud rate) is passed as runner
+arguments from board.cmake, so new boards need no new Python.
 '''
 
 import json
 import os
 import re
-import shlex
 import subprocess
 import sys
 import time
@@ -22,7 +20,7 @@ import zipfile
 
 from runners.core import RunnerCaps, ZephyrBinaryRunner
 
-ENTER_METHODS = ['none', 'mcumgr-reset', 'cmsis-dap-vendor']
+ENTER_METHODS = ['none', 'mcumgr-reset']
 
 
 class NrfutilMcumgrRunner(ZephyrBinaryRunner):
@@ -30,8 +28,8 @@ class NrfutilMcumgrRunner(ZephyrBinaryRunner):
 
     def __init__(self, cfg, dev_id=None, port=None, usb_vid=None, usb_pid=None,
                  bl_usb_pid=None, vcom=0, baudrate=115200, app_vcom=None,
-                 app_baudrate=None, enter_bootloader='none', enter_bootloader_cmd=None,
-                 dap_cmd=None, image_number=None, timeout=10.0, reset=True,
+                 app_baudrate=None, enter_bootloader='none',
+                 image_number=None, mtu=None, timeout=10.0, reset=True,
                  dry_run=False):
         super().__init__(cfg)
         self.dev_id = dev_id
@@ -45,9 +43,8 @@ class NrfutilMcumgrRunner(ZephyrBinaryRunner):
         self.app_vcom = vcom if app_vcom is None else app_vcom
         self.app_baudrate = baudrate if app_baudrate is None else app_baudrate
         self.enter_bootloader = enter_bootloader
-        self.enter_bootloader_cmd = enter_bootloader_cmd
-        self.dap_cmd = dap_cmd
         self.image_number = image_number
+        self.mtu = mtu
         self.timeout = timeout
         self.reset = reset
         self.dry_run = bool(dry_run)
@@ -91,17 +88,14 @@ class NrfutilMcumgrRunner(ZephyrBinaryRunner):
         parser.add_argument('--enter-bootloader', choices=ENTER_METHODS, default='none',
                             help='how to put the device into MCUboot serial recovery '
                                  '(default: none, i.e. it is already there)')
-        parser.add_argument('--enter-bootloader-cmd',
-                            help='command that puts the device into the bootloader, for '
-                                 'boards that need a method of their own; {dev_id}, {port} '
-                                 'and {python} are substituted')
-        parser.add_argument('--dap-cmd', type=lambda x: int(x, 0),
-                            help='CMSIS-DAP vendor command byte (0x80-0x9f) that makes the '
-                                 'USB bridge put the target into the bootloader, for '
-                                 '--enter-bootloader=cmsis-dap-vendor')
         parser.add_argument('--image-number', type=int,
                             help='MCUboot image number to update (default: taken from '
                                  'dfu_application.zip, else 0)')
+        parser.add_argument('--mtu', type=int,
+                            help='largest serial frame nrfutil sends while uploading, in bytes '
+                                 '(default: nrfutil\'s own, 1024). Lower it for a bootloader '
+                                 'with a smaller receive buffer: MCUboot accepts 1024 bytes '
+                                 'per line, which a 1024-byte frame exceeds once encoded')
         parser.add_argument('--timeout', type=float, default=10.0,
                             help='seconds to wait for the bootloader to respond '
                                  '(default: 10)')
@@ -113,8 +107,7 @@ class NrfutilMcumgrRunner(ZephyrBinaryRunner):
             usb_pid=args.usb_pid, bl_usb_pid=args.bl_usb_pid, vcom=args.vcom,
             baudrate=args.baudrate, app_vcom=args.app_vcom,
             app_baudrate=args.app_baudrate, enter_bootloader=args.enter_bootloader,
-            enter_bootloader_cmd=args.enter_bootloader_cmd, dap_cmd=args.dap_cmd,
-            image_number=args.image_number, timeout=args.timeout,
+            image_number=args.image_number, mtu=args.mtu, timeout=args.timeout,
             reset=args.reset is not False, dry_run=args.dry_run)
 
     def do_run(self, command, **kwargs):
@@ -135,22 +128,20 @@ class NrfutilMcumgrRunner(ZephyrBinaryRunner):
             raise RuntimeError('this build has no MCUboot, so it cannot be flashed over '
                                'serial recovery; use a debugger runner, e.g. -r nrfutil')
 
+        # A firmware loader runs while the application is written, so it cannot be replaced
+        # through itself.
+        loader = self.sysbuild_conf.get('SB_CONFIG_FIRMWARE_LOADER_IMAGE_NAME')
+        if loader and os.path.basename(os.path.normpath(self.cfg.build_dir)) == loader.strip('"'):
+            self.logger.info(f'skipping {self.cfg.build_dir}: the firmware loader cannot '
+                             'update itself over serial')
+            return
+
         image_file = self.cfg.bin_file
         if not image_file or not image_file.endswith('.signed.bin'):
             raise RuntimeError(f'expected an MCUboot-signed .bin, got {image_file!r}')
         image_number = self._image_number(image_file)
 
-        if self.enter_bootloader_cmd and self.enter_bootloader != 'none':
-            raise RuntimeError('--enter-bootloader and --enter-bootloader-cmd are mutually '
-                               'exclusive')
-
-        if self.enter_bootloader_cmd:
-            port = self._find_port(self.usb_pid, self.vcom)
-            known = self._known_serials()
-            self.logger.info('running the board\'s enter-bootloader command')
-            self.check_call(self._expand_cmd(self.enter_bootloader_cmd, port))
-            port = self._wait_for_port(port, known)
-        elif self.enter_bootloader == 'mcumgr-reset':
+        if self.enter_bootloader == 'mcumgr-reset':
             # The application must have MCUmgr with CONFIG_MCUMGR_GRP_OS_RESET_BOOT_MODE.
             app_port = self._find_port(self.usb_pid, self.app_vcom)
             known = self._known_serials()
@@ -162,20 +153,14 @@ class NrfutilMcumgrRunner(ZephyrBinaryRunner):
                 raise RuntimeError(f'application did not accept MCUmgr reset ({e}); enter the '
                                    'bootloader manually and use --enter-bootloader=none') from e
             port = self._wait_for_port(app_port, known)
-        elif self.enter_bootloader == 'cmsis-dap-vendor':
-            if self.dap_cmd is None:
-                raise RuntimeError('--enter-bootloader=cmsis-dap-vendor needs --dap-cmd')
-            port = self._find_port(self.usb_pid, self.vcom)
-            known = self._known_serials()
-            self._send_dap_vendor_cmd(self.dap_cmd)
-            port = self._wait_for_port(port, known)
         else:
             port = self._find_port(self.usb_pid, self.vcom)
 
         self._wait_for_bootloader(port)
         self.logger.info(f'uploading {image_file} to image {image_number}')
+        mtu = ['--mtu', str(self.mtu)] if self.mtu else []
         self._mcumgr(port, 'image-upload', '--firmware', image_file,
-                     '--image-number', str(image_number))
+                     '--image-number', str(image_number), *mtu)
         if self.reset:
             self.logger.info('resetting device')
             self._mcumgr(port, 'reset')
@@ -194,15 +179,6 @@ class NrfutilMcumgrRunner(ZephyrBinaryRunner):
             if entry.get('file') == os.path.basename(image_file):
                 return int(entry.get('image_index', 0))
         return 0
-
-    def _expand_cmd(self, cmd, port):
-        values = {'{dev_id}': self.dev_id or '', '{port}': port, '{python}': sys.executable}
-        args = []
-        for arg in shlex.split(cmd):
-            for key, value in values.items():
-                arg = arg.replace(key, value)
-            args.append(arg)
-        return args
 
     def _mcumgr(self, port, *args, timeout=None, quiet=False, baudrate=None):
         baudrate = self.baudrate if baudrate is None else baudrate
@@ -243,7 +219,7 @@ class NrfutilMcumgrRunner(ZephyrBinaryRunner):
         # A probe that times out can still be answered later, and nrfutil would then read
         # that stale answer as the reply to the next command. Give MCUboot time to start
         # and use a timeout long enough that replies don't arrive late.
-        if self.enter_bootloader != 'none' or self.enter_bootloader_cmd:
+        if self.enter_bootloader != 'none':
             time.sleep(1)
         deadline = time.monotonic() + self.timeout
         while True:
@@ -351,57 +327,3 @@ class NrfutilMcumgrRunner(ZephyrBinaryRunner):
             time.sleep(0.5)
         raise RuntimeError('device did not re-enumerate in bootloader mode within '
                            f'{self.timeout} s')
-
-    def _send_dap_vendor_cmd(self, cmd):
-        '''Send a CMSIS-DAP vendor command to the USB bridge in front of the target.'''
-        self.logger.info(f'sending CMSIS-DAP vendor command {cmd:#04x} to the USB bridge')
-        if self.dry_run:
-            return
-
-        try:
-            import usb.core
-            import usb.util
-        except ImportError:
-            raise RuntimeError('--enter-bootloader=cmsis-dap-vendor needs the pyusb package; '
-                               'install it with: pip install pyusb') from None
-
-        if sys.platform == 'win32':
-            # libusb is not found automatically on Windows.
-            import libusb
-            import usb.backend.libusb1
-            if usb.backend.libusb1.get_backend() is None:
-                usb.backend.libusb1.get_backend(find_library=lambda x: libusb.dll._name)
-
-        dev = None
-        for d in usb.core.find(find_all=True, idVendor=self.usb_vid, idProduct=self.usb_pid):
-            if not self.dev_id or usb.util.get_string(d, d.iSerialNumber).strip() == \
-                    self.dev_id.strip():
-                dev = d
-                break
-        if dev is None:
-            raise RuntimeError(f'USB device {self.dev_id} not found for the CMSIS-DAP command')
-
-        intf = None
-        for cfg in dev:
-            for i in cfg:
-                if usb.util.get_string(dev, i.iInterface) == 'CMSIS-DAP v2':
-                    intf = i
-        if intf is None:
-            raise RuntimeError('the USB device has no "CMSIS-DAP v2" interface')
-        if sys.platform == 'linux' and dev.is_kernel_driver_active(intf.bInterfaceNumber):
-            dev.detach_kernel_driver(intf.bInterfaceNumber)
-
-        def endpoint(direction):
-            return next(e for e in intf
-                        if usb.util.endpoint_direction(e.bEndpointAddress) == direction)
-
-        try:
-            endpoint(usb.util.ENDPOINT_OUT).write(bytes([cmd]))
-            ep_in = endpoint(usb.util.ENDPOINT_IN)
-            try:
-                ep_in.read(ep_in.wMaxPacketSize, timeout=2000)
-            except usb.core.USBError:
-                # A bridge that reboots itself into its own bootloader may not answer.
-                pass
-        finally:
-            usb.util.dispose_resources(dev)
